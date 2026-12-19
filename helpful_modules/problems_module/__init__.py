@@ -35,6 +35,7 @@ from .BotPermissionLevels import BotPermissionLevel, BotRestrictionLevel
 from .cache_ABC import AbstractCache
 from .cache import *
 from .cache_rewrite_with_redis import RedisCache, RedisCache2
+from .challenge import ChallengeStatus, Challenge
 from .computational_problem import ComputationalProblem
 from .denylistable import Denylistable, DenylistType, DenylistMetadata
 from .dict_convertible import DictConvertible

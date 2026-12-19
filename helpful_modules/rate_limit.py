@@ -66,12 +66,13 @@ async def autoban(
     reason: str = "You've been temporarily denylisted for using the bot too much recently. ",
 ):
     user_info: UserData = await bot.cache.get_user_data(user.id, default=None)
+    if user_info.is_denylisted():
+        return
     bot.audit_log.add_log_entry(
         f"Autoban of {user.id} by {bot} for {duration} seconds because {reason}"
     )
     bot.dispatch("autoban_ratelimit_exceeded", user, duration, reason)
-    if user_info.is_denylisted():
-        return
+
     user_info.denylist.denylist(
         reason=reason,
         duration=duration,
@@ -136,13 +137,13 @@ class RateLimiter:  # todo: more rate limits
         if not all(limit.valid() for limit in user_limits):
             raise ValueError("User limits must all be valid.")
         self.user_limits = user_limits
-        self.longest_limit = RateLimit(unit="none", limit=1 << 64 - 1, per=1e-300)
+        self.longest_limit = RateLimit(unit="none", limit=(1 << 64) - 1, per=1e-300)
         for limit in user_limits:
             if limit.per > self.longest_limit.per:
                 self.longest_limit = limit
 
         if not isinstance(global_limit, RateLimit) or not global_limit.valid():
-            raise TypeError("Global limit must be valid a RateLimit.")
+            raise TypeError("Global limit must be a valid RateLimit.")
         self.global_limit = global_limit
         # if not isinstance(day_limit, int) or day_limit < 0:
         #    raise TypeError("Day limit must be positive and an integer.")

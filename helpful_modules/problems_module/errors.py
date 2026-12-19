@@ -116,6 +116,10 @@ class QuizNotFound(ThingNotFound):
 
     pass
 
+class ChallengeNotFound(ThingNotFound):
+    """Raised when a challenge isn't found"""
+    pass
+
 
 class SessionNotFound(ThingNotFound):
     """Raised when a Session isn't found"""

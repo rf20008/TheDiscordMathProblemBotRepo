@@ -31,11 +31,12 @@ import orjson
 import asyncpg
 
 # Assuming structural imports relative to your environment
-from . import user_data, UnknownPrivilegeError
-from .appeal import Appeal, AppealViewInfo
-from .fixed_answer_problem import FixedAnswerProblem
-from .dict_convertible import DictConvertible, IdentifiableDictConvertible
-from .errors import (
+from .. import user_data, UnknownPrivilegeError
+from ..challenge import Challenge
+from ..appeal import Appeal, AppealViewInfo
+from ..fixed_answer_problem import FixedAnswerProblem
+from ..dict_convertible import DictConvertible, IdentifiableDictConvertible
+from ..errors import (
     FormatException,
     SQLNotSupportedInRedisException,
     ThingNotFound,
@@ -44,11 +45,11 @@ from .errors import (
     AppealViewInfoNotFound,
     CorruptedDataException,
 )
-from .GuildData import GuildData
-from .quizzes import Quiz
-from .user_data import UserData
-from .verification_code_info import VerificationCodeInfo
-from .cache_ABC import AbstractCache, PREFIX_REGISTRY
+from ..GuildData import GuildData
+from ..quizzes import Quiz
+from ..user_data import UserData
+from ..verification_code_info import VerificationCodeInfo
+from ..cache_ABC import AbstractCache
 
 GuildID = typing.Optional[int]
 T = typing.TypeVar("T", bound=IdentifiableDictConvertible)
@@ -167,18 +168,11 @@ class PostgresCache(AbstractCache):
                 f"DELETE FROM {self.table_name} WHERE key = $1;", thing_id
             )
 
-    def get_thing(
+    async def get_thing(
         self,
         thing_id: str,
         cls: typing.Type[T],
         default: T | None = None,
-    ) -> T:
-        raise NotImplementedError(
-            "Use async variants or fetch data using driver task integrations."
-        )
-
-    async def get_thing_async(
-        self, thing_id: str, cls: typing.Type[T], default: T | None = None
     ) -> T:
         async with self._pool.acquire() as conn:
             record = await conn.fetchrow(
@@ -189,6 +183,12 @@ class PostgresCache(AbstractCache):
                     return default
                 raise ThingNotFound(f"Key {thing_id} not discovered.")
             return self._deserialize(record, cls)
+
+    async def get_thing_async(
+        self, thing_id: str, cls: typing.Type[T], default: T | None = None
+    ) -> T:
+        return await self.get_thing(thing_id, cls, default)
+
 
     @property
     def is_locked(self) -> bool:
@@ -418,7 +418,6 @@ class PostgresCache(AbstractCache):
 
     async def set_verification_code_info(self, code_info: VerificationCodeInfo):
         await self.add_thing(code_info)
-
     # ==========================================
     # ARBITRARY SQL CAPABILITY GATEWAY
     # ==========================================
@@ -461,3 +460,15 @@ class PostgresCache(AbstractCache):
             "bgsave safely bypassed: PostgreSQL manages background write logs continuously.",
             RuntimeWarning,
         )
+
+    async def upsert_challenge(self, challenge: Challenge) -> None:
+        """Add the challenge to the database."""
+        await self.add_thing(challenge)
+
+    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
+        """Get the challenge with the specified id. If no challenge is found, return the default. If the default is none, raise ChallengeNotFound"""
+        return await self.get_thing(thing_id=challenge_id, cls=Challenge, default=default)
+
+    async def remove_challenge(self, challenge_id: str) -> None:
+        """Remove a challenge from the database."""
+        return await self.delete_thing(challenge_id)

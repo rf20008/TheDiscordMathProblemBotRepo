@@ -28,6 +28,7 @@ from typing import List
 import warnings
 import orjson
 
+from .challenge import Challenge
 from .errors import OwnershipNotDeterminableException
 from ..FileDictionaryReader import AsyncFileDict
 from .appeal import Appeal, AppealViewInfo
@@ -445,6 +446,14 @@ class AbstractKVBasedCache(AbstractCache, ABC):
             "SQL is not supported in Redis, and creating sql tables is not supported in Redis either"
         )
 
+    async def upsert_challenge(self, challenge: Challenge) -> None:
+        return await self.add_thing(challenge)
+
+    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
+        return await self.get_thing(Challenge.key_of(challenge_id=challenge_id), cls=Challenge, default=default)
+
+    async def remove_challenge(self, challenge_id: str) -> None:
+        return await self.remove_thing(Challenge.key_of(challenge_id=challenge_id))
     @abstractmethod
     async def get_next_appeal_num(self, user_id: int) -> int:
         "Get the next appeal number for the given user_id."

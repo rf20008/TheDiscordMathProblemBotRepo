@@ -33,6 +33,7 @@ from .errors import UnknownPrivilegeError
 from .user_data import UserData
 from ..FileDictionaryReader import AsyncFileDict
 from .appeal import Appeal, AppealViewInfo
+from .challenge import Challenge, ChallengeStatus
 from .fixed_answer_problem import FixedAnswerProblem
 from .dict_convertible import DictConvertible, IdentifiableDictConvertible
 from .errors import (
@@ -113,7 +114,7 @@ class AbstractCache(ABC):
         pass
 
     @abstractmethod
-    def get_thing(
+    async def get_thing(
         self,
         thing_id: str,
         cls: typing.Type[T],
@@ -526,4 +527,19 @@ class AbstractCache(ABC):
     @abstractmethod
     async def clear(self, force=False):
         """Clear the database."""
+        pass
+
+    @abstractmethod
+    async def upsert_challenge(self, challenge: Challenge) -> None:
+        """Add the challenge to the database."""
+        pass
+
+    @abstractmethod
+    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
+        """Get the challenge with the specified id. If no challenge is found, return the default. If the default is none, raise ChallengeNotFound"""
+        pass
+
+    @abstractmethod
+    async def remove_challenge(self, challenge_id: str) -> None:
+        """Remove a challenge from the database."""
         pass

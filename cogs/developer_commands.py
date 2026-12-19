@@ -24,10 +24,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 """
 
-import random
 import typing
-import warnings
-from copy import copy
 
 import disnake
 from disnake import *
@@ -35,14 +32,10 @@ from disnake.ext import commands
 
 from helpful_modules import (
     checks,
-    cooldowns,
     problems_module,
-    the_documentation_file_loader,
 )
 from helpful_modules.custom_bot import TheDiscordMathProblemBot
-from helpful_modules.custom_embeds import ErrorEmbed, SimpleEmbed, SuccessEmbed
-from helpful_modules.save_files import FileSaver
-from helpful_modules.threads_or_useful_funcs import generate_new_id
+from helpful_modules.custom_embeds import ErrorEmbed, SuccessEmbed
 
 from .helper_cog import HelperCog
 
@@ -89,19 +82,6 @@ class DeveloperCommands(HelperCog):
         You must be the owner of this bot and be a trusted user to have permission to run this command (although I suppose anybody could run it).
         The purpose of this command is to test the bot's on_slash_command_error event!
         """
-        # if (
-        #        inter.author.id not in self.bot.trusted_users
-        # ):  # Check that the user is a trusted user
-        #    await inter.send(
-        #        embed=ErrorEmbed(
-        #            f"⚠ {inter.author.mention}, you do not have permission to intentionally raise errors for debugging purposes.",
-        #            custom_title="Insufficient permission to raise errors.",
-        #        ),
-        #        allowed_mentions=disnake.AllowedMentions(
-        #            everyone=False, users=[], roles=[], replied_user=False
-        #        ),
-        #    )
-        #    return
         if error_description is None:
             error_description = f"Manually raised error by {inter.author.mention}"
         if error_type == "Exception":
@@ -138,7 +118,7 @@ class DeveloperCommands(HelperCog):
         self,
         inter: disnake.ApplicationCommandInteraction,
         raw: bool = False,
-        send_ephermally: bool = True,
+        send_ephemermally: bool = True,
     ):
         """/debug [raw: bool = False] [send_ephermally: bool = False]
         Provides helpful debug information :-)"""
@@ -177,7 +157,7 @@ class DeveloperCommands(HelperCog):
         }
         debug_dict["Do I have the correct permissions?"] = correct_permissions
         if raw:
-            await inter.send(str(debug_dict), ephemeral=send_ephermally)
+            await inter.send(str(debug_dict), ephemeral=send_ephemermally)
             return
         else:
             text = ""
@@ -192,7 +172,7 @@ class DeveloperCommands(HelperCog):
                             v = val[k]
                             text += f"\t{k}: {v}\n"
 
-        await inter.send(text, ephemeral=send_ephermally)
+        await inter.send(text, ephemeral=send_ephemermally)
 
     @commands.slash_command(
         name="add_trusted_user",

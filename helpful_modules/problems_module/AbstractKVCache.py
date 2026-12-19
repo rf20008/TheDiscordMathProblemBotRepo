@@ -449,11 +449,11 @@ class AbstractKVBasedCache(AbstractCache, ABC):
     async def upsert_challenge(self, challenge: Challenge) -> None:
         return await self.add_thing(challenge)
 
-    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
-        return await self.get_thing(Challenge.key_of(challenge_id=challenge_id), cls=Challenge, default=default)
+    async def get_challenge(self, secret_hash: str, default: Challenge | None = None) -> Challenge:
+        return await self.get_thing(Challenge.key_of(secret_hash=secret_hash), cls=Challenge, default=default)
 
-    async def remove_challenge(self, challenge_id: str) -> None:
-        return await self.remove_thing(Challenge.key_of(challenge_id=challenge_id))
+    async def remove_challenge(self, secret_hash: str) -> None:
+        return await self.remove_thing(Challenge.key_of(secret_hash=secret_hash))
     @abstractmethod
     async def get_next_appeal_num(self, user_id: int) -> int:
         "Get the next appeal number for the given user_id."

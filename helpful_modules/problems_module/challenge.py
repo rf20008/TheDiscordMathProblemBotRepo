@@ -33,6 +33,7 @@ from .errors import OwnershipNotDeterminableException
 from .register_dicts import register_dict
 
 
+
 class ChallengeStatus(str, Enum):
     PENDING = "pending"
     COMPLETED = "completed"
@@ -41,11 +42,21 @@ class ChallengeStatus(str, Enum):
 @register_dict("Challenge")
 class Challenge(IdentifiableDictConvertible):
     """Represents a user-bound verification/ownership challenge."""
+    secret_hash: str
+    user_id: int
+    created_by: int
+    created_at: Optional[datetime]
+    expires_at: Optional[datetime]
+    completed: bool
+    completed_by: Optional[int]
+    completed_at: Optional[datetime]
+
+    __slots__ = ("secret_hash", "user_id", "created_by", "created_at", "expires_at", "completed", "completed_by", "completed_at")
 
     def __init__(
         self,
         *,
-        challenge_id: str,
+        secret_hash: str,
         user_id: int,
         created_by: int,
         created_at: Optional[datetime] = None,
@@ -54,14 +65,14 @@ class Challenge(IdentifiableDictConvertible):
         completed_by: Optional[int] = None,
         completed_at: Optional[datetime] = None,
     ) -> None:
-        if not isinstance(challenge_id, str) or not challenge_id:
-            raise ValueError("challenge_id must be a non-empty string")
+        if not isinstance(secret_hash, str) or not secret_hash:
+            raise ValueError("secret_hash must be a non-empty string")
         if not isinstance(user_id, int):
             raise TypeError("user_id is not an integer")
         if not isinstance(created_by, int):
             raise TypeError("created_by is not an integer")
 
-        self.challenge_id = challenge_id
+        self.secret_hash = secret_hash
         self.user_id = user_id
         self.created_by = created_by
         self.created_at = created_at or datetime.now(timezone.utc)
@@ -87,7 +98,7 @@ class Challenge(IdentifiableDictConvertible):
     @classmethod
     def from_dict(cls, data: Dict) -> "Challenge":
         return cls(
-            challenge_id=data["challenge_id"],
+            secret_hash=data["secret_hash"],
             user_id=data["user_id"],
             created_by=data["created_by"],
             created_at=cls._parse_dt(data.get("created_at")),
@@ -99,7 +110,7 @@ class Challenge(IdentifiableDictConvertible):
 
     def to_dict(self) -> Dict:
         return {
-            "challenge_id": self.challenge_id,
+            "secret_hash": self.secret_hash,
             "user_id": self.user_id,
             "created_by": self.created_by,
             "created_at": self._format_dt(self.created_at),
@@ -111,11 +122,11 @@ class Challenge(IdentifiableDictConvertible):
 
     @property
     def key(self) -> str:
-        return self.key_of(challenge_id=self.challenge_id)
+        return self.key_of(secret_hash=self.secret_hash)
 
     @classmethod
-    def key_of(cls, challenge_id: str) -> str: # type: ignore
-        return f"Challenge:{challenge_id}"
+    def key_of(cls, secret_hash: str) -> str: # type: ignore
+        return f"Challenge:{secret_hash}"
 
     def belongs_to_user(self, user_id: int) -> bool:
         if not isinstance(user_id, int):

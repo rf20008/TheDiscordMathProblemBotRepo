@@ -535,11 +535,11 @@ class AbstractCache(ABC):
         pass
 
     @abstractmethod
-    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
+    async def get_challenge(self, secret_hash: str, default: Challenge | None = None) -> Challenge:
         """Get the challenge with the specified id. If no challenge is found, return the default. If the default is none, raise ChallengeNotFound"""
         pass
 
     @abstractmethod
-    async def remove_challenge(self, challenge_id: str) -> None:
+    async def remove_challenge(self, secret_hash: str) -> None:
         """Remove a challenge from the database."""
         pass

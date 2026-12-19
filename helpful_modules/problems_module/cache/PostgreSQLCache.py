@@ -465,10 +465,10 @@ class PostgresCache(AbstractCache):
         """Add the challenge to the database."""
         await self.add_thing(challenge)
 
-    async def get_challenge(self, challenge_id: str, default: Challenge | None = None) -> Challenge:
+    async def get_challenge(self, secret_hash: str, default: Challenge | None = None) -> Challenge:
         """Get the challenge with the specified id. If no challenge is found, return the default. If the default is none, raise ChallengeNotFound"""
-        return await self.get_thing(thing_id=challenge_id, cls=Challenge, default=default)
+        return await self.get_thing(thing_id=Challenge.key_of(secret_hash), cls=Challenge, default=default)
 
-    async def remove_challenge(self, challenge_id: str) -> None:
+    async def remove_challenge(self, secret_hash: str) -> None:
         """Remove a challenge from the database."""
-        return await self.delete_thing(challenge_id)
+        return await self.delete_thing(Challenge.key_of(secret_hash))

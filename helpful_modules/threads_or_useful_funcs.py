@@ -26,6 +26,7 @@ import asyncio
 import subprocess
 import concurrent.futures
 import datetime
+import hashlib
 import io
 import os
 import logging
@@ -365,3 +366,6 @@ async def read_last_n_lines(filename, n):
 
         # Reverse the lines to get them in the correct order
         return lines[::-1][:n]
+
+def sha256_str(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()

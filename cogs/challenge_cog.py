@@ -35,8 +35,9 @@ from .helper_cog import HelperCog
 from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
 
 from helpful_modules.problems_module import UserData, ChallengeNotFound, ThingNotFound
-from helpful_modules.problems_module import Challenge, ChallengeStatus
+from helpful_modules.problems_module import Challenge
 
+from helpful_modules.threads_or_useful_funcs import sha256_str
 
 
 CANNOT_COMPLETE_CHALLENGE_ERROR_MESSAGE = (
@@ -48,7 +49,7 @@ class ChallengeCog(HelperCog):
     """Cog for challenges"""
 
     def _add_challenge_fields(self, embed: disnake.Embed, challenge: Challenge) -> disnake.Embed:
-        embed.add_field(name="Challenge ID", value=challenge.challenge_id)
+        embed.add_field(name="Secret hash", value=challenge.secret_hash, inline=False)
         embed.add_field(name="Created by", value=challenge.created_by)
         embed.add_field(name="Created for", value=challenge.user_id)
         embed.add_field(name="Created at", value=challenge.created_at.ctime())
@@ -74,14 +75,14 @@ class ChallengeCog(HelperCog):
         """Challenge subcommand"""
         pass
 
-    async def _challenge_id_in_use(self, challenge_id: str) -> bool:
-        return await self.cache.has_thing(Challenge.key_of(challenge_id))
-    async def _get_new_challenge_id(self, num_attempts: int = 10):
+    async def _secret_in_use(self, secret: str) -> bool:
+        return await self.cache.has_thing(Challenge.key_of(sha256_str(secret)))
+    async def _get_new_secret(self, num_attempts: int = 10):
         if num_attempts < 1:
             raise ValueError("Number of attempts must be at least 1")
         for attempt_num in range(num_attempts):
             new_id: str = secrets.token_urlsafe(12)
-            if not await self._challenge_id_in_use(new_id):
+            if not await self._secret_in_use(new_id):
                 return new_id
         raise RuntimeError("Could not generate a new challenge id within the given number of attempts.")
     @commands.is_owner()
@@ -113,10 +114,11 @@ class ChallengeCog(HelperCog):
             return
 
         # create challenge
-        challenge_id = await self._get_new_challenge_id()
+        secret = await self._get_new_secret()
         now = disnake.utils.utcnow()
+        secret_hash = sha256_str(secret)
         new_challenge = Challenge(
-            challenge_id = challenge_id,
+            secret_hash = secret_hash,
             user_id = user_id,
             created_by = inter.author.id,
             created_at = now,
@@ -130,7 +132,7 @@ class ChallengeCog(HelperCog):
         await inter.send(
             embed=SuccessEmbed(
                 f"Challenge created successfully!\n"
-                f"ID: {challenge_id}\n"
+                f"Secret: {secret} (Hash: {secret_hash})\n"
                 f"Created by user: {inter.author.display_name} with ID {inter.author.id}\n"
                 f"For user: {user_id}. Expires at {new_challenge.expires_at.ctime()}"
             ),
@@ -143,16 +145,16 @@ class ChallengeCog(HelperCog):
         description="Check the status of the challenge",
         options = [
             Option(
-                name="challenge_id",
+                name="secret_hash",
                 description="The ID of the challenge to check",
                 required=True,
                 type=disnake.OptionType.string,
             )
         ]
     )
-    async def check_challenge(self, inter: ApplicationCommandInteraction, challenge_id: str) -> None:
-        """/challenge check status [challenge_id: str]
-        Check the status of the challenge given by [challenge_id].
+    async def check_challenge(self, inter: ApplicationCommandInteraction, secret_hash: str) -> None:
+        """/challenge check status [secret_hash: str]
+        Check the status of the challenge with the hash [secret_hash].
         """
 
         # Owner check
@@ -162,7 +164,7 @@ class ChallengeCog(HelperCog):
 
         # get the challenge
         try:
-            challenge: Challenge = await self.bot.cache.get_challenge(challenge_id)
+            challenge: Challenge = await self.bot.cache.get_challenge(secret_hash)
         except ThingNotFound:
             await inter.send(embed=ErrorEmbed("Challenge not found!"))
             return
@@ -178,52 +180,41 @@ class ChallengeCog(HelperCog):
         description="Complete the challenge",
         options = [
             Option(
-                name="challenge_id",
+                name="secret",
                 description="The ID of the challenge to complete",
                 required=True,
                 type=disnake.OptionType.string,
             )
         ]
     )
-    async def complete_challenge(self, inter: ApplicationCommandInteraction, challenge_id: str) -> None:
-        """/challenge complete [challenge_id: str]
-        Complete the challenge given by [challenge_id]."""
+    async def complete_challenge(self, inter: ApplicationCommandInteraction, secret: str) -> None:
+        """/challenge complete [secret: str]
+        Complete the challenge given by [secret]."""
 
         # get the challenge
         try:
-            challenge: Challenge = await self.bot.cache.get_challenge(challenge_id)
+            challenge: Challenge = await self.bot.cache.get_challenge(sha256_str(secret))
         except (ThingNotFound, ChallengeNotFound):
             await inter.send(embed=ErrorEmbed(CANNOT_COMPLETE_CHALLENGE_ERROR_MESSAGE), ephemeral = True)
             return
 
-        if not challenge.belongs_to_user(inter.author.id):
-            await inter.send(embed=ErrorEmbed(CANNOT_COMPLETE_CHALLENGE_ERROR_MESSAGE), ephemeral = True)
-            return
 
-        if challenge.completed:
-            await inter.send(embed=ErrorEmbed(CANNOT_COMPLETE_CHALLENGE_ERROR_MESSAGE), ephemeral = True)
-            return
-
-        now = disnake.utils.utcnow()
-        if challenge.is_expired(now=now):
+        # attempt to complete challenge
+        if not challenge.mark_completed(actor_user_id=inter.author.id, now=disnake.utils.utcnow()):
             await inter.send(embed=ErrorEmbed(CANNOT_COMPLETE_CHALLENGE_ERROR_MESSAGE), ephemeral = True)
             return
 
         # challenge complete!
-        challenge.completed = True
-        challenge.completed_at = now
-        challenge.completed_by = inter.author.id
-
         await self.bot.cache.upsert_challenge(challenge)
         self.bot.dispatch("challenge_completed", challenge)
-        await inter.send(embed=SuccessEmbed("Challenge completed successfully!"))
+        await inter.send(embed=SuccessEmbed("Challenge completed successfully!"), ephemeral = True)
 
         return
 
     @commands.Cog.listener()
     async def on_challenge_completed(self, challenge: Challenge) -> None:
         self.bot.audit_log.add_log_entry(
-            f"Challenge {challenge.challenge_id} completed by {challenge.completed_by}"
+            f"Challenge {challenge.secret_hash} completed by {challenge.completed_by}"
         )
         # try to message creator
         creator_id = challenge.created_by
@@ -233,7 +224,7 @@ class ChallengeCog(HelperCog):
             self.bot.audit_log.add_log_entry(f"Warning: Challenge Creator {creator_id} not found. Discarding.")
             return
         embed = SuccessEmbed(
-            description=f"Challenge {challenge.challenge_id} completed successfully!",
+            description=f"Challenge {challenge.secret_hash} completed successfully!",
         )
         embed = self._add_challenge_fields(embed, challenge)
 

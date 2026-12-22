@@ -24,10 +24,13 @@ If not, see <https://www.gnu.org/licenses/>.
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)"""
 
 from .FileDictionaryReader import AsyncFileDict
+from typing import Any
 import abc
 import time
+from collections.abc import Mapping
 from .Merkler import DynamicLengthMerkler
 import enum
+from dataclasses import dataclass, field
 import orjson
 import aiofiles
 import asyncio
@@ -37,16 +40,50 @@ from .threads_or_useful_funcs import read_last_n_lines
 
 
 class SecrecyLevel(enum.IntEnum):
-    PUBLIC = 0  # Fully accessible to everyone
-    REQUESTABLE = 50  # Not fully public, but can be accessed upon request
+    """Monotonic visibility tiers (higher = narrower audience)."""
 
-    USER_AND_MODS_ONLY = 100  # Accessible to the user and moderators
-    MODS_AND_DEVS_ONLY = 200  # Accessible to moderators and developers
-    DEVS_ONLY = 300  # Accessible only to developers
-    OWNER_ONLY = 400  # Accessible only to the bot owner
-    TOP_SECRET = 500
+    PUBLIC = 0        # Safe to share publicly / in user-facing summaries
+    MODERATOR = 100   # Guild mods (within scope) + devs + owner
+    DEVELOPER = 200   # Devs + owner (cross-guild/infra)
+    OWNER = 300       # Bot owner / break-glass only
 
 
+@dataclass(frozen=True)
+class AuditScope:
+    kind: str  # "global" | "guild"
+    guild_id: int | None = None
+
+
+@dataclass(frozen=True)
+class AuditPolicy:
+    requestable: bool = False        # User/DSAR exportable (policy, not a tier)
+    contains_pii: bool = False       # Redact/mask on non-owner exports
+    redact_on_export: bool = False   # Strip details rather than full entry
+    tags: tuple[str, ...] = field(default_factory=tuple)
+
+
+def assert_json_safe(value: Any, *, path: str = "extra_info") -> None:
+    if value is None or isinstance(value, (bool, str, int)):
+        return
+
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{path} contains non-finite float: {value!r}")
+        return
+
+    if isinstance(value, (list, tuple)):
+        for i, item in enumerate(value):
+            assert_json_safe(item, path=f"{path}[{i}]")
+        return
+
+    if isinstance(value, Mapping):
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise TypeError(f"{path} has non-string key {k!r} ({type(k).__name__})")
+            assert_json_safe(v, path=f"{path}.{k}")
+        return
+
+    raise TypeError(f"{path} has unsupported type: {type(value).__name__}")
 def frac(x):
     return x - math.floor(x)
 
@@ -59,26 +96,54 @@ class AuditLog:
     buffer: list
     max_buffer_size: int
 
+    def validate_log_entry(
+            self,
+            log_entry: str,
+            priority: int = 3,
+            secrecy: SecrecyLevel = SecrecyLevel.MODERATOR,
+            extra_info: dict[str, Any] | None = None,
+            *,
+            scope: AuditScope | None = None,
+    ) -> tuple[str, int, SecrecyLevel, dict[str, Any]]:
+        if not isinstance(log_entry, str) or not log_entry.strip():
+            raise ValueError("log_entry must be a non-empty string")
+        if len(log_entry) > 1024:
+            raise ValueError("log_entry exceeds maximum length")
+
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise TypeError("priority must be an int (not bool)")
+        if not (1 <= priority <= 5):
+            raise ValueError("priority must be between 1 and 5")
+
+        if not isinstance(secrecy, SecrecyLevel):
+            raise TypeError("secrecy must be a SecrecyLevel")
+
+        if extra_info is None:
+            normalized_extra: dict[str, Any] = {}
+        elif isinstance(extra_info, dict):
+            normalized_extra = dict(extra_info)  # shallow copy so caller mutation can't desync hashes
+        else:
+            raise TypeError("extra_info must be a dict or None")
+
+        if scope is not None and scope.kind == "guild" and scope.guild_id is None:
+            raise ValueError("guild-scoped audit entry requires guild_id")
+
+        assert_json_safe(normalized_extra)
+        return log_entry, priority, secrecy, normalized_extra
+
+
+
+
     @abc.abstractmethod
     def add_log_entry(
-        self,
-        log_entry: str,
-        priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
-        extra_info: dict | None = None,
+            self,
+            *,
+            log_entry: str,
+            priority: int = 3,
+            secrecy: SecrecyLevel,
+            extra_info: dict | None = None,
     ):
-        if extra_info is None:
-            extra_info = dict()
-        if not isinstance(extra_info, dict):
-            raise TypeError("extra info is not a dict")
-        if not isinstance(priority, int):
-            raise TypeError("Priority is not an int")
-        if not isinstance(log_entry, str):
-            raise TypeError("Log entry is not a string")
-        if not isinstance(secrecy, SecrecyLevel):
-            raise TypeError("secrecy is not a SecrecyLevel")
-        raise NotImplementedError("Subclasses must implement this method!")
-
+        pass
     @abc.abstractmethod
     async def clear_buffer(self):
         pass
@@ -89,12 +154,13 @@ class AuditLog:
 
     async def add_log_entry_with_clear(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
-        self.add_log_entry(log_entry, priority, secrecy, extra_info)
+        self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
         if len(self.buffer) >= self.max_buffer_size:
             await self.clear_buffer()
 
@@ -117,9 +183,10 @@ class FileLog(AuditLog):
 
     def add_log_entry(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
         if extra_info is None:
@@ -162,7 +229,7 @@ class FileLog(AuditLog):
                         yield line
             return
 
-        async for line in read_last_n_lines(self.filename, num_last_lines):
+        for line in await read_last_n_lines(self.filename, num_last_lines):
             yield line
 
 
@@ -199,7 +266,7 @@ class FileDictLog(AuditLog):
     async def update_size(self):
         await self.log.set_key("index", self.cur_size)
 
-    @size.setter
+
     def set_size(self, new_size: int):
         raise NotImplementedError(
             "Python prohibits me from having async setters to properties!"
@@ -207,9 +274,10 @@ class FileDictLog(AuditLog):
 
     def add_log_entry(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
         if extra_info is None:
@@ -302,9 +370,10 @@ class AppendingFileLog(AuditLog):
 
     def format_entry(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
         timestamp = time.asctime(time.localtime())
@@ -361,14 +430,15 @@ class AppendingFileLog(AuditLog):
 
     def add_log_entry(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
         self.buffer.append(
             self.format_entry(
-                log_entry=log_entry, priority=priority, extra_info=extra_info
+                log_entry=log_entry, priority=priority, extra_info=extra_info, secrecy=secrecy
             )
         )
 
@@ -382,12 +452,13 @@ class AppendingFileLog(AuditLog):
 
     async def add_log_entry_with_clear(
         self,
+        *,
         log_entry: str,
         priority: int = 3,
-        secrecy: SecrecyLevel = SecrecyLevel.MODS_AND_DEVS_ONLY,
+        secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
-        self.add_log_entry(log_entry, priority, extra_info)
+        self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
         if len(self.buffer) >= self.max_buffer_size:
             await self.clear_buffer()
 

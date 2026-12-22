@@ -34,6 +34,7 @@ from sortedcontainers import SortedList
 from disnake.ext.commands import InvokableApplicationCommand
 
 from .circular_deque import CircularDeque
+from .file_log import SecrecyLevel
 from .problems_module import UserData, DenylistType
 
 # from .custom_bot import TheDiscordMathProblemBot
@@ -68,9 +69,11 @@ async def autoban(
     user_info: UserData = await bot.cache.get_user_data(user.id, default=None)
     if user_info.is_denylisted():
         return
-    bot.audit_log.add_log_entry(
-        f"Autoban of {user.id} by {bot} for {duration} seconds because {reason}"
+    await bot.audit_log.add_log_entry(
+        f"Autoban of {user.id} by {bot} for {duration} seconds because {reason}",
+        secrecy=SecrecyLevel.DEVELOPER
     )
+
     bot.dispatch("autoban_ratelimit_exceeded", user, duration, reason)
 
     user_info.denylist.denylist(
@@ -191,19 +194,6 @@ class RateLimiter:  # todo: more rate limits
         if not isinstance(inter.bot, TheDiscordMathProblemBot):
             await inter.send("The bot ran into an error.")
             raise TypeError()
-        command_name = get_command_name(inter)
-        inter.bot.audit_log.add_log_entry(
-            "Someone used a command! We are checking the rate limit",
-            extra_info={
-                "user": inter.author.id,
-                "user_mention": inter.author.mention,
-                "guild_id": inter.guild_id,
-                "guild_name": inter.guild.name if inter.guild else "Not in a guild",
-                "channel": inter.channel.id,
-                "command_name": command_name,
-                "arguments": inter.options,
-            },
-        )
         self.global_deque.add(cur_time)
         while (
             len(self.global_deque) > 0
@@ -264,34 +254,12 @@ def rate_limit_check():
             await inter.send("The bot ran into an error.")
             raise TypeError()
 
-        cur_time = time.time()
         command_name = (
             inter.application_command.qualified_name
             if hasattr(inter.application_command, "qualified_name")
             and isinstance(inter.application_command, InvokableApplicationCommand)
             else "Unknown command"
         )
-        try:
-            # log the checking rate limit
-            inter.bot.audit_log.add_log_entry(
-                "Someone used a command! We are checking the rate limit",
-                extra_info={
-                    "user": inter.author.id,
-                    "user_mention": inter.author.mention,
-                    "guild_id": inter.guild_id,
-                    "guild_name": inter.guild.name if inter.guild else "No Name",
-                    "channel": inter.channel.id,
-                    "command_name": command_name,
-                    "arguments": inter.options,
-                },
-            )
-        except KeyboardInterrupt:
-            exit()
-        except Exception as e:
-            await inter.send(
-                f"The bot ran into an error.\n{'\n'.join(traceback.format_exception(e))}"
-            )
-            raise e
         if "appeal" not in command_name:
             global_rate_limited_msg = await inter.bot.global_rate_limiter(inter)
             if global_rate_limited_msg:

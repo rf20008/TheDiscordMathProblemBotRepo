@@ -42,8 +42,8 @@ from .threads_or_useful_funcs import read_last_n_lines
 class SecrecyLevel(enum.IntEnum):
     """Monotonic visibility tiers (higher = narrower audience)."""
 
-    PUBLIC = 0        # Safe to share publicly / in user-facing summaries
     MODERATOR = 100   # Guild mods (within scope) + devs + owner
+
     DEVELOPER = 200   # Devs + owner (cross-guild/infra)
     OWNER = 300       # Bot owner / break-glass only
 
@@ -97,13 +97,13 @@ class AuditLog:
     max_buffer_size: int
 
     def validate_log_entry(
-            self,
-            log_entry: str,
-            priority: int = 3,
-            secrecy: SecrecyLevel = SecrecyLevel.MODERATOR,
-            extra_info: dict[str, Any] | None = None,
-            *,
-            scope: AuditScope | None = None,
+        self,
+        log_entry: str,
+        *,
+        priority: int = 3,
+        secrecy: SecrecyLevel = SecrecyLevel.MODERATOR,
+        extra_info: dict[str, Any] | None = None,
+        scope: AuditScope | None = None,
     ) -> tuple[str, int, SecrecyLevel, dict[str, Any]]:
         if not isinstance(log_entry, str) or not log_entry.strip():
             raise ValueError("log_entry must be a non-empty string")
@@ -135,13 +135,13 @@ class AuditLog:
 
 
     @abc.abstractmethod
-    def add_log_entry(
-            self,
-            *,
-            log_entry: str,
-            priority: int = 3,
-            secrecy: SecrecyLevel,
-            extra_info: dict | None = None,
+    async def add_log_entry(
+        self,
+        log_entry: str,
+        *,
+        priority: int = 3,
+        secrecy: SecrecyLevel,
+        extra_info: dict | None = None,
     ):
         pass
     @abc.abstractmethod
@@ -154,13 +154,13 @@ class AuditLog:
 
     async def add_log_entry_with_clear(
         self,
-        *,
         log_entry: str,
+        *,
         priority: int = 3,
         secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
-        self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
+        await self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
         if len(self.buffer) >= self.max_buffer_size:
             await self.clear_buffer()
 
@@ -181,10 +181,10 @@ class FileLog(AuditLog):
         self.max_buffer_size = max_buffer_size
         self.lock = asyncio.Lock()
 
-    def add_log_entry(
+    async def add_log_entry(
         self,
-        *,
         log_entry: str,
+        *,
         priority: int = 3,
         secrecy: SecrecyLevel,
         extra_info: dict | None = None,
@@ -272,10 +272,10 @@ class FileDictLog(AuditLog):
             "Python prohibits me from having async setters to properties!"
         )
 
-    def add_log_entry(
+    async def add_log_entry(
         self,
-        *,
         log_entry: str,
+        *,
         priority: int = 3,
         secrecy: SecrecyLevel,
         extra_info: dict | None = None,
@@ -370,8 +370,8 @@ class AppendingFileLog(AuditLog):
 
     def format_entry(
         self,
-        *,
         log_entry: str,
+        *,
         priority: int = 3,
         secrecy: SecrecyLevel,
         extra_info: dict | None = None,
@@ -428,7 +428,7 @@ class AppendingFileLog(AuditLog):
                 return i
         return -1
 
-    def add_log_entry(
+    async def add_log_entry(
         self,
         *,
         log_entry: str,
@@ -458,7 +458,7 @@ class AppendingFileLog(AuditLog):
         secrecy: SecrecyLevel,
         extra_info: dict | None = None,
     ):
-        self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
+        await self.add_log_entry(log_entry=log_entry, priority=priority, secrecy=secrecy, extra_info=extra_info)
         if len(self.buffer) >= self.max_buffer_size:
             await self.clear_buffer()
 

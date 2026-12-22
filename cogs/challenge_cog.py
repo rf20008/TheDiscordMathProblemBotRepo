@@ -32,6 +32,7 @@ from disnake import ApplicationCommandInteraction, Option
 
 from helpful_modules.checks import DenylistedException
 from .helper_cog import HelperCog
+from helpful_modules.file_log import SecrecyLevel
 from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
 
 from helpful_modules.problems_module import UserData, ChallengeNotFound, ThingNotFound
@@ -213,15 +214,16 @@ class ChallengeCog(HelperCog):
 
     @commands.Cog.listener()
     async def on_challenge_completed(self, challenge: Challenge) -> None:
-        self.bot.audit_log.add_log_entry(
-            f"Challenge {challenge.secret_hash} completed by {challenge.completed_by}"
+        await self.bot.audit_log.add_log_entry(
+            log_entry=f"Challenge {challenge.secret_hash} completed by {challenge.completed_by}",
+            secrecy=SecrecyLevel.DEVELOPER,
         )
         # try to message creator
         creator_id = challenge.created_by
         try:
             creator = await self.bot.fetch_user(creator_id)
         except disnake.NotFound:
-            self.bot.audit_log.add_log_entry(f"Warning: Challenge Creator {creator_id} not found. Discarding.")
+            await self.bot.audit_log.add_log_entry(f"Warning: Challenge Creator {creator_id} not found. Discarding.", secrecy=SecrecyLevel.DEVELOPER)
             return
         embed = SuccessEmbed(
             description=f"Challenge {challenge.secret_hash} completed successfully!",
@@ -231,10 +233,16 @@ class ChallengeCog(HelperCog):
         try:
             await creator.send(embed=embed)
         except disnake.NotFound:
-            self.bot.audit_log.add_log_entry(f"Warning: Challenge creator (ID {creator.id}) does not exist")
+            await self.bot.audit_log.add_log_entry(
+                f"Warning: Challenge creator (ID {creator.id}) does not exist",
+                secrecy=SecrecyLevel.DEVELOPER
+            )
             return
         except disnake.Forbidden:
-            self.bot.audit_log.add_log_entry(f"Warning: Challenge creator (ID {creator.id}) could not be contacted")
+            await self.bot.audit_log.add_log_entry(
+                f"Warning: Challenge creator (ID {creator.id}) could not be contacted",
+                secrecy=SecrecyLevel.DEVELOPER
+            )
             return
 
 

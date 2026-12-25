@@ -30,6 +30,7 @@ from helpful_modules.base_on_error import base_on_error
 from helpful_modules.paginator_view import PaginatorView
 from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
 from helpful_modules.custom_bot import TheDiscordMathProblemBot
+from helpful_modules.file_log import SecrecyLevel
 from helpful_modules.problems_module import (
     RedisCache,
     MathProblemCache,
@@ -104,6 +105,12 @@ class AppealView(PaginatorView):
                 "inter.bot is not an instance of `TheDiscordMathProblemBot`"
             )
         if not await self.interaction_check(inter):
+            await inter.bot.audit_log.add_log_entry(
+                "appeal accept button clicked rejected",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={"attempter": inter.author.id,
+                            "attempted_time": inter.created_at.isoformat()},
+            )
             await inter.send("You don't have permission to click this button.")
             return
 
@@ -112,6 +119,14 @@ class AppealView(PaginatorView):
             self.appeal_type != AppealType.GUILD_DENYLIST_APPEAL
             and self.appeal_type != AppealType.DENYLIST_APPEAL
         ):
+            await inter.bot.audit_log.add_log_entry(
+                "appeal accept button clicked, allowed, unknown type",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={"attempter": inter.author.id,
+                            "attempted_time": inter.created_at.isoformat(),
+                            "appeal_type": self.appeal_type.name,
+                            },
+            )
             raise NotImplementedError(
                 "Accepting appeals that aren't guild denylist appeals and that aren't denylist appeals is not implemented yet"
             )
@@ -120,13 +135,36 @@ class AppealView(PaginatorView):
         # handle guild appeal
         if self.appeal_type == AppealType.GUILD_DENYLIST_APPEAL:
             # undenylist
+
             old_guild_info: GuildData = await self.cache.get_guild_data(
                 guild_id=self.guild_id
             )
             if not old_guild_info.is_denylisted():
+                await inter.bot.audit_log.add_log_entry(
+                    "appeal accept button clicked, rejected, guild type, guild not denylisted",
+                    secrecy=SecrecyLevel.DEVELOPER,
+                    extra_info={
+                        "attempter": inter.author.id,
+                        "attempted_time": inter.created_at.isoformat(),
+                        "appeal_type": self.appeal_type.name,
+                        "guild_id": old_guild_info.guild_id,
+                        "guild_data": old_guild_info,
+                    },
+                )
                 raise RuntimeError("The guild is already not on the denylist!")
             old_guild_info.undenylist()
             await self.cache.set_guild_data(data=old_guild_info)
+            await inter.bot.audit_log.add_log_entry(
+                "appeal accept button clicked, allowed, guild type",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={
+                    "attempter": inter.author.id,
+                    "attempted_time": inter.created_at.isoformat(),
+                    "appeal_type": self.appeal_type.name,
+                    "guild_id": old_guild_info.guild_id,
+                    "guild_data": old_guild_info,
+                },
+            )
             await inter.send(
                 embed=SuccessEmbed(
                     f"I successfully removed the denylist for the guild with id {self.guild_id}!"
@@ -137,9 +175,32 @@ class AppealView(PaginatorView):
                 user_id=self.user_id, default=UserData.default(user_id=self.user_id)
             )
             if not old_user_info.denylisted:
+                await inter.bot.audit_log.add_log_entry(
+                    "appeal accept button clicked, rejected, user, not denylisted",
+                    secrecy=SecrecyLevel.DEVELOPER,
+                    extra_info={
+                        "attempter": inter.author.id,
+                        "attempted_time": inter.created_at.isoformat(),
+                        "appeal_type": self.appeal_type.name,
+                        "user_id": old_user_info.user_id,
+                        "user_data": old_user_info,
+                    },
+                )
                 raise RuntimeError("This user is already not on the denylist!")
             # undenylist them
+
             old_user_info.denylist.undenylist()
+            await inter.bot.audit_log.add_log_entry(
+                "appeal accept button clicked, accepted user",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={
+                    "attempter": inter.author.id,
+                    "attempted_time": inter.created_at.isoformat(),
+                    "appeal_type": self.appeal_type.name,
+                    "user_id": old_user_info.user_id,
+                    "user_data": old_user_info,
+                },
+            )
             await self.cache.set_user_data(user_id=self.user_id, new=old_user_info)
             await inter.send(
                 f"I successfully removed the denylist for the user with id {self.user_id}!"
@@ -161,6 +222,12 @@ class AppealView(PaginatorView):
                 "inter.bot is not an instance of `TheDiscordMathProblemBot`"
             )
         if not await self.interaction_check(inter):
+            await inter.bot.audit_log.add_log_entry(
+                "appeal deny button clicked rejected",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={"attempter": inter.author.id,
+                            "attempted_time": inter.created_at.isoformat()},
+            )
             await inter.send("You don't have permission to click this button.")
             return
         if (
@@ -178,11 +245,33 @@ class AppealView(PaginatorView):
             raise
         if self.appeal_type == AppealType.GUILD_DENYLIST_APPEAL:
             # TODO: reasons
+            await inter.bot.audit_log.add_log_entry(
+                "appeal deny button clicked rejected",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={
+                    "actor_id" : inter.author.id,
+                    "actor_time": inter.created_at.isoformat(),
+                    "target_user_id": self.user_id,
+                    "message_id": self.message_id,
+
+                }
+            )
             await inter.send(
                 "This appeal of a guild denylist has been denied for an unspecified reason. You should personally notify the user that the appeal was denied and tell them why"
             )
         elif self.appeal_type == AppealType.DENYLIST_APPEAL:
             # TODO: reasons
+            await inter.bot.audit_log.add_log_entry(
+                "appeal deny button clicked rejected, guild",
+                secrecy=SecrecyLevel.DEVELOPER,
+                extra_info={
+                    "actor_id": inter.author.id,
+                    "actor_time": inter.created_at.isoformat(),
+                    "target_guild_id": self.guild_id,
+                    "message_id": self.message_id,
+
+                }
+            )
             await inter.send(
                 "This appeal of a user denylist has been denied for an unspecified reason. You should personally notify the user that the appeal was denied and tell them why"
             )

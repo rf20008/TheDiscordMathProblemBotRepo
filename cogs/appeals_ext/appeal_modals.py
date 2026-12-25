@@ -39,7 +39,8 @@ from helpful_modules.problems_module import (
     APPEAL_QUESTION_TYPE_NAMES,
 )
 from .appeal_views import AppealView
-from helpful_modules.threads_or_useful_funcs import generate_new_id
+from helpful_modules.file_log import SecrecyLevel
+from helpful_modules.threads_or_useful_funcs import generate_new_id, sha256_str
 
 APPEAL_TYPE_REASONS = {
     AppealType.DENYLIST_APPEAL: "Denylist Appeal",
@@ -135,6 +136,21 @@ async def handle_appeal(
 
     msg = await appeals_channel.send(view=our_view, embed=our_view.create_embed())
     our_view.message_id = msg.id
+    await bot.audit_log.add_log_entry(
+        log_message = "appeal submitted",
+        secrecy=SecrecyLevel.DEVELOPER,
+        extra_info={
+            "actor_id": modal_inter.author.id,
+            "appeal_id": appeal.message_id,
+            "appeal_num": highest_appeal_num,
+            "appeal_type": appeal_type.name,
+            "guild_id": guild_id,
+            "message_id": msg.id,
+            "reason_sha256": sha256_str(reason),
+            "reason_len": len(reason),
+            "question_count": len(bot.appeal_questions.get(APPEAL_QUESTION_TYPE_NAMES[appeal_type], ())),
+        }
+    )
     await cache.set_appeal_view_info(
         AppealViewInfo(
             message_id=msg.id,

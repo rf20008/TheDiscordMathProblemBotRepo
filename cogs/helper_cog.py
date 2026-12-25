@@ -34,7 +34,7 @@ from helpful_modules.custom_bot import TheDiscordMathProblemBot
 
 class HelperCog(ext.commands.Cog):
     """A helper cog :-) However, by itself, it does not implement any commands."""
-
+    bot: TheDiscordMathProblemBot
     def __init__(self, bot: TheDiscordMathProblemBot):
         """Helpful __init__, the entire reason I decided to make this, so I could transfer modules"""
         # self.b = bot._transport_modules

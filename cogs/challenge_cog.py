@@ -111,7 +111,7 @@ class ChallengeCog(HelperCog):
         """/challenge create [user_id: int] (duration_seconds: float)
         Create a new challenge for the given user. It will last duration_seconds before it expires"""
         if not await self.bot.is_owner(inter.author):
-            await inter.send(embed=ErrorEmbed("You are not the owner of this bot."))
+            await inter.send(embed=ErrorEmbed("You are not the owner of this bot."), ephemeral=True)
             return
 
         # create challenge
@@ -139,7 +139,15 @@ class ChallengeCog(HelperCog):
             ),
             ephemeral = True
         )
-
+        await self.bot.audit_log.add_log_entry(
+            log_entry="Challenge created",
+            secrecy = SecrecyLevel.DEVELOPER,
+            extra_info = {
+                "secret": secret,
+                "secret_len": len(secret),
+                "challenge": new_challenge.to_dict(),
+            }
+        )
     @commands.is_owner()
     @challenge.sub_command(
         name="check_status",
@@ -160,20 +168,31 @@ class ChallengeCog(HelperCog):
 
         # Owner check
         if not await self.bot.is_owner(inter.author):
-            await inter.send(embed=ErrorEmbed("You are not the owner of this bot."))
+            await inter.send(embed=ErrorEmbed("You are not the owner of this bot."), ephemeral = True)
             return
 
         # get the challenge
         try:
             challenge: Challenge = await self.bot.cache.get_challenge(secret_hash)
         except ThingNotFound:
-            await inter.send(embed=ErrorEmbed("Challenge not found!"))
+            await inter.send(embed=ErrorEmbed("Challenge not found!"), ephemeral = True)
             return
         embed = SuccessEmbed("Challenge check is complete.")
         embed = self._add_challenge_fields(embed, challenge)
 
         await inter.send(
             embed=embed, ephemeral = True
+        )
+        await self.bot.audit_log.add_log_entry(
+            log_entry="Challenge checked",
+            secrecy=SecrecyLevel.DEVELOPER,
+            extra_info={
+                "challenge": challenge.to_dict(),
+                "checker": inter.author.id,
+                "checker_name": inter.author.name,
+                "checked_at": disnake.utils.utcnow().isoformat(),
+
+            }
         )
 
     @challenge.sub_command(

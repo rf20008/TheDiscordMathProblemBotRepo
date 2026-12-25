@@ -35,6 +35,7 @@ from helpful_modules.custom_bot import TheDiscordMathProblemBot
 from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
 
 from cogs.helper_cog import HelperCog
+from helpful_modules.file_log import SecrecyLevel
 from .appeal_modals import UserDenylistAppealModal, GuildDenylistAppealModal
 from .errors import NoAppealQuestionsException
 from helpful_modules.problems_module import (
@@ -52,6 +53,31 @@ class AppealsCog(HelperCog):
         super().__init__(bot)
         self.bot = bot
         self.cache = bot.cache
+
+    async def _safe_audit(
+            self,
+            log_entry: str,
+            *,
+            secrecy: SecrecyLevel,
+            priority: int = 2,
+            guild_id: int | None = None,
+            extra_info: dict | None = None,
+    ) -> None:
+        """Non-blocking, metadata-only audit helper so telemetry never breaks UX."""
+        audit_log = getattr(self.bot, "audit_log", None)
+        if audit_log is None:
+            return
+        try:
+            await audit_log.add_log_entry(
+                log_entry=log_entry,
+                secrecy=secrecy,
+                priority=priority,
+                guild_id=guild_id,
+                extra_info=extra_info or {},
+            )
+        except Exception as exc:
+            logging.warning("[AppealsCog] Audit log write failed (%s): %s", log_entry, exc)
+
 
     @commands.cooldown(1, 30, commands.BucketType.user)
     @commands.slash_command(
@@ -103,6 +129,10 @@ class AppealsCog(HelperCog):
         try:
             self.load_questions()
         except NoAppealQuestionsException:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="appeal:missing appeal questionnaire",
+                secrecy=SecrecyLevel.OWNER
+            )
             await inter.send(
                 embed=ErrorEmbed(
                     "No active question validation schemas could be parsed."
@@ -179,6 +209,15 @@ class AppealsCog(HelperCog):
         try:
             self.load_questions()
         except NoAppealQuestionsException:
+            await self._safe_audit(
+                "appeal:user_denylist:rejected:missing_questionnaire",
+                secrecy=SecrecyLevel.OWNER,
+                priority=3,
+                extra_info={
+                    "actor_id": inter.author.id,
+                    "interaction_id": inter.id,
+                },
+            )
             await inter.send(
                 embed=ErrorEmbed(
                     "No active validation question schemas could be loaded."
@@ -254,6 +293,15 @@ class AppealsCog(HelperCog):
                 timeout=SAFE_MODAL_TIMEOUT,
             )
         except asyncio.TimeoutError:
+            await self._safe_audit(
+                "appeal:user_denylist:modal_timeout",
+                secrecy=SecrecyLevel.MODERATOR,
+                priority=1,
+                extra_info={
+                    "actor_id": inter.author.id,
+                    "interaction_id": inter.id,
+                },
+            )
             try:
                 await inter.followup.send(
                     embed=ErrorEmbed(
@@ -264,7 +312,16 @@ class AppealsCog(HelperCog):
             except disnake.HTTPException:
                 pass
             return
-
+        await self._safe_audit(
+            "appeal:user_denylist:submitted",
+            secrecy=SecrecyLevel.MODERATOR,
+            priority=2,
+            extra_info={
+                "actor_id": modal_inter.author.id,
+                "interaction_id": modal_inter.id,
+                "scope": "user",
+            },
+        )
         await modal_inter.response.send_message(
             embed=SuccessEmbed(
                 "Your profile restriction appeal has been securely cataloged for administrative assessment."
@@ -302,6 +359,16 @@ class AppealsCog(HelperCog):
         try:
             self.load_questions()
         except NoAppealQuestionsException:
+            await self._safe_audit(
+                "appeal:guild_denylist:rejected:empty_questionnaire",
+                secrecy=SecrecyLevel.OWNER,
+                priority=3,
+                guild_id=inter.guild_id,
+                extra_info={
+                    "actor_id": inter.author.id,
+                    "interaction_id": inter.id,
+                },
+            )
             await inter.send(
                 embed=ErrorEmbed(
                     "No active validation question schemas could be loaded."
@@ -383,6 +450,16 @@ class AppealsCog(HelperCog):
                 timeout=SAFE_MODAL_TIMEOUT,
             )
         except asyncio.TimeoutError:
+            await self._safe_audit(
+                "appeal:guild_denylist:modal_timeout",
+                secrecy=SecrecyLevel.MODERATOR,
+                priority=1,
+                guild_id=inter.guild_id,
+                extra_info={
+                    "actor_id": inter.author.id,
+                    "interaction_id": inter.id,
+                },
+            )
             try:
                 await inter.followup.send(
                     embed=ErrorEmbed(
@@ -393,7 +470,17 @@ class AppealsCog(HelperCog):
             except disnake.HTTPException:
                 pass
             return
-
+        await self._safe_audit(
+            "appeal:guild_denylist:submitted",
+            secrecy=SecrecyLevel.MODERATOR,
+            priority=2,
+            guild_id=modal_inter.guild_id,
+            extra_info={
+                "actor_id": modal_inter.author.id,
+                "interaction_id": modal_inter.id,
+                "scope": "guild",
+            },
+        )
         await modal_inter.response.send_message(
             embed=SuccessEmbed(
                 "The server ecosystem restriction appeal payload was securely forwarded for internal assessment."

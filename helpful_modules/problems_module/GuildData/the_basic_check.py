@@ -25,7 +25,6 @@ Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 import typing as t
 
 import disnake
-import orjson
 
 
 class CheckForUserPassage:
@@ -42,7 +41,7 @@ class CheckForUserPassage:
         self.permissions_needed = permissions_needed
 
     def check_for_user_passage(self, member: disnake.Member) -> bool:
-        "Return whether the user passes this check. First we check for denylisted/allowlisted people. Then roles and permissions are checked. If none of those checks succeed, False is returned. Otherwise True is returned"
+        """Return whether the user passes this check. First we check for denylisted/allowlisted people. Then roles and permissions are checked. If none of those checks succeed, False is returned. Otherwise, True is returned"""
         if member.id in self.denylisted_users:
             return False
         if member.id in self.allowlisted_users:
@@ -51,7 +50,7 @@ class CheckForUserPassage:
         role_ids_of_this_user: set = {
             role.id for role in member.roles
         }  # Create a list containing the ids of the member's roles
-        roles_allowed: set = set(self.allowed_roles)
+        roles_allowed: set = set(self.roles_allowed)
         if (
             role_ids_of_this_user.intersection(roles_allowed) != set()
         ):  # This user has at least 1 of the allowed roles
@@ -71,7 +70,7 @@ class CheckForUserPassage:
 
     @classmethod
     def from_dict(cls, data: dict) -> "CheckForUserPassage":
-        "Convert a dictionary into an instance of CheckForUserPassage"
+        """Convert a dictionary into an instance of CheckForUserPassage"""
         return cls(
             denylisted_users=data["denylisted_users"],
             permissions_needed=data["permissions_needed"],
@@ -80,7 +79,7 @@ class CheckForUserPassage:
         )
 
     def to_dict(self):
-        "Convert myself to a dictionary"
+        """Convert myself to a dictionary"""
         return {
             "denylisted_users": self.denylisted_users,
             "allowlisted_users": self.allowlisted_users,

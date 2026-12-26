@@ -21,17 +21,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 """
-
-from typing import Optional
+from optparse import Option
 
 import disnake
 from disnake import Guild, GuildCommandInteraction, Member, Permissions, Role, User
-from disnake.ext import commands, tasks
+from disnake.ext import commands
 
-from helpful_modules import checks, problems_module, the_documentation_file_loader
+from helpful_modules import problems_module
 from helpful_modules.custom_bot import TheDiscordMathProblemBot
-from helpful_modules.problems_module import GuildData, MathProblemCache
-from helpful_modules.threads_or_useful_funcs import get_log
+from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
+from helpful_modules.file_log import SecrecyLevel
+from helpful_modules.problems_module import GuildData, AbstractCache
 
 from .helper_cog import HelperCog
 
@@ -44,15 +44,16 @@ class GuildConfigCog(HelperCog):
     def __init__(self, bot: TheDiscordMathProblemBot):
         super().__init__(bot)
         self.bot = bot
-        self.cache: problems_module.MathProblemCache = bot.cache
+        self.cache: AbstractCache = bot.cache # type: ignore
 
     async def sync_check(
         self, inter: GuildCommandInteraction, check_name: str, role: Role
     ):
         if check_name not in CHECKS:
-            return await inter.send("This is not a valid check!")
+            await inter.send(embed=ErrorEmbed("This is not a valid check!"), ephemeral=True)
+            return
 
-        # TODO: Refactor - don't use setattr
+            # TODO: Refactor - don't use setattr
         data = await self.cache.get_guild_data(
             guild_id=inter.guild_id, default=GuildData.default(inter.guild_id)
         )
@@ -67,19 +68,20 @@ class GuildConfigCog(HelperCog):
             # For each permission, add it to the list if the given role has that permission
 
             setattr(data, check_name, check)  # Set it to the data
-            await self.cache.set_guild_data(data=data)  # And update it so it's not lost
-            await inter.send("The check has been successfully updated!!")
+            await self.cache.add_guild_data(data)  # And update it so it's not lost
+            await inter.send(embed=SuccessEmbed("The check has been successfully updated!!"), ephemeral=True)
+            return
         except AttributeError:
-            await inter.send("Uh oh! An error occurred.")
+            await inter.send(embed=ErrorEmbed("Uh oh! An error occurred."), ephemeral=True)
             raise
 
     async def user_passes_guild_mod_check(
         self, guild: Guild, author: User | Member
     ) -> bool:
         data: problems_module.GuildData = await self.cache.get_guild_data(
-            guild.id, default=problems_module.GuildData.default()
+            guild.id, default=problems_module.GuildData.default(guild.id)
         )
-        return data.mod_check.check_for_user_passage(author)
+        return data.mods_check.check_for_user_passage(author)
 
     async def cog_slash_command_check(
         self, inter: disnake.GuildCommandInteraction
@@ -128,45 +130,84 @@ class GuildConfigCog(HelperCog):
         f"""/guild_config modify_mod_check add_permission [permission: str]
         Add a permission!
         The list of allowed permissions is added below.
-        You must type each permission exactly, or the bot will not recongnize the permission.
+        You must type each permission exactly, or the bot will not recognize the permission.
         Someday, I could add a dropdown menu, but there are too many permissions!
         Permission list: {TAB_NEWLINE.join([permission for permission in Permissions.VALID_FLAGS.keys()])}"""
         if permission not in Permissions.VALID_FLAGS:
-            return await inter.send("Invalid permission!")
+            await inter.send(embed=ErrorEmbed("Invalid permission!"), ephemeral=True)
+            return
 
-        data = await self.cache.get_guild_data(
-            inter.guild.id, default=GuildData.default()
+        data: GuildData = await self.cache.get_guild_data(
+            inter.guild.id, default=GuildData.default(inter.guild.id)
         )
-        data.mod_check.permissions_needed.append(permission)
-        await self.cache.set_guild_data(data=data)
-        await inter.send("This has been updated!")
+        await self.bot.audit_log.add_log_entry(
+            log_entry="config:guild:permission:add",
+            secrecy=SecrecyLevel.MODERATOR,
+            extra_info={
+                "permission": permission,
+                "created_at": disnake.utils.utcnow().isoformat(),
+                "guild_id": inter.guild.id,
+                "created_by": inter.author.id,
+            }
+        )
+        data.mods_check.permissions_needed.append(permission)
+        await self.cache.add_guild_data(data) # set the data
+        await inter.send(embed=SuccessEmbed("This has been updated!"), ephemeral=True)
+        return
 
     # TODO: Finish everything else!
     @modify_mod_check.sub_command(
-        description="Remove a required permission from the mod check"
+        description="Remove a required permission from the mod check",
+        options=[
+            Option(
+                name="permission",
+                description="Permission to remove",
+                type=disnake.OptionType.string,
+                required=True
+            )
+        ]
     )
     async def remove_a_required_permission(
         self, inter: GuildCommandInteraction, permission: str
     ):
         """/guild_config remove_a_required_permission [permission: str]
         Remove a required permission from the list of required permissions to meet the mod check!
-        Warning: If you remove all required permissions, then ANYBODY can act as a moderator in your server in regards to this bot!
+        Warning: If you remove all required permissions, then ANYBODY can act as a moderator in your server regarding this bot!
         """
         data = await self.cache.get_guild_data(
             inter.guild_id, default=problems_module.GuildData.default(inter.guild_id)
         )
-        try:
-            data.mod_check.permissions_needed.remove(permission)
-        except (ValueError, TypeError) as t:
-            await self.cache.set_guild_data(inter.guild_id, data)
-            raise
-        await inter.send("Successfully completed!")
+        if permission in data.mods_check.permissions_needed:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:permission:remove",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "permission": permission,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "created_by": inter.author.id,
+                }
+            )
+            data.mods_check.permissions_needed.remove(permission)
+        else:
+            await inter.send(embed=ErrorEmbed("Permission is not currently required."), ephemeral=True)
+            return
+
+        await inter.send(embed=SuccessEmbed("Successfully completed!"), ephemeral=True)
         return
 
     @modify_mod_check.sub_command(
-        description="Add a whitelisted user to the mod check",
+        description="Add an allowlisted user to the mod check",
+        options=[
+            Option(
+                name="user",
+                description="allowlisted user to add",
+                type=disnake.OptionType.user,
+                required=True
+            )
+        ]
     )
-    async def add_whitelisted_user(self, inter: GuildCommandInteraction, user: Member):
+    async def add_allowlisted_user(self, inter: GuildCommandInteraction, user: Member):
         """/guild_config modify_mod_check add_whitelisted_user [user: User]
         Add a user to the whitelisted users part of the mod check - this will fail if the user is already whitelisted
         """
@@ -174,11 +215,33 @@ class GuildConfigCog(HelperCog):
             inter.guild_id,
             default=problems_module.GuildData.default(guild_id=inter.guild_id),
         )
-        if user.id in data.mod_check.whitelisted_users:
-            return await inter.send("This user is already whitelisted!")
-        data.mod_check.whitelisted_users.append(user.id)
-        await self.cache.set_guild_data(inter.guild_id, data)
-        await inter.send("You have successfully added a whitelisted user!")
+        if user.id in data.mods_check.allowlisted_users:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:users:allowlist:add:rejected:already_allowlisted",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "target_user_id": user.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
+            )
+            await inter.send(embed=ErrorEmbed("This user is already allowlisted!"), ephemeral=True)
+            return
+        await self.bot.audit_log.add_log_entry(
+            log_entry="config:guild:users:allowlist:add:approved",
+            secrecy=SecrecyLevel.MODERATOR,
+            extra_info={
+                "target_user_id": user.id,
+                "created_at": disnake.utils.utcnow().isoformat(),
+                "guild_id": inter.guild.id,
+                "guild_name": inter.guild.name,
+                "actor_user_id": inter.author.id,
+            }
+        )
+        data.mods_check.allowlisted_users.append(user.id)
+        await self.cache.add_guild_data(data)
+        await inter.send(embed=SuccessEmbed("You have successfully added a whitelisted user!"), ephemeral=True)
         return
 
     @modify_mod_check.sub_command(
@@ -189,21 +252,41 @@ class GuildConfigCog(HelperCog):
         Remove a whitelisted user from the list of whitelisted users for the mod check. This will work even if the user is not whitelisted
         """
         # I have no way of telling whether the user is in the server - because I don't have the members intent
-        # This doesn't seem like a valid reason that Discord would give me this intent
+        # This doesn't seem like a valid reason that Discord would give me this intent,
         # so I have to work around it
         data = await self.cache.get_guild_data(
             inter.guild_id,
             default=problems_module.GuildData.default(guild_id=inter.guild_id),
         )
         try:
-            data.mod_check.whitelisted_users.remove(
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:users:allowlist:remove:approved",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "target_user_id": user.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
+            )
+            data.mods_check.allowlisted_users.remove(
                 user.id
             )  # potentially O(N) operation
-            await self.cache.set_guild_data(inter.guild_id, data=data)
-            await inter.send("Data sent!")
+            await self.cache.add_guild_data(data)
+            await inter.send(embed=SuccessEmbed("You have successfully removed a whitelisted user!"), ephemeral=True)
             return
         except ValueError:
-            await inter.send("This user is not whitelisted")
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:users:allowlist:remove:rejected:already_not_allowlisted",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "target_user_id": user.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
+            )
+            await inter.send(embed=ErrorEmbed("This user is not whitelisted"), ephemeral=True)
             return
 
     @modify_mod_check.sub_command(
@@ -218,10 +301,21 @@ class GuildConfigCog(HelperCog):
             inter.guild_id,
             default=problems_module.GuildData.default(guild_id=inter.guild_id),
         )
-        data.denylisted_users.append(user.id)
-        await self.cache.set_guild_data(inter.guild_id, data=data)
+        data.mods_check.denylisted_users.append(user.id)
+        await self.cache.add_guild_data(data)
+        await self.bot.audit_log.add_log_entry(
+            log_entry="config:guild:users:denylist:add",
+            secrecy=SecrecyLevel.MODERATOR,
+            extra_info={
+                "target_user_id": user.id,
+                "created_at": disnake.utils.utcnow().isoformat(),
+                "guild_id": inter.guild.id,
+                "actor_user_id": inter.author.id,
+            }
+        )
         await inter.send(
-            "Successfully added a denylisted user to the list of denylisted users..."
+            embed=SuccessEmbed("Successfully added a denylisted user to the list of denylisted users."),
+            ephemeral=True,
         )
 
     @commands.slash_command(
@@ -232,21 +326,56 @@ class GuildConfigCog(HelperCog):
         Attempt to remove a denylisted user from the list of denylisted users, and don't do anything if the user is not denyisted
         """
         data = await self.cache.get_guild_data(
-            inter.guild_id, default=problems_module.GuildData.default()
+            inter.guild_id, default=problems_module.GuildData.default(inter.guild.id)
         )
-        try:
-            data.mod_check.denylisted_users.remove(user.id)
-            await self.cache.set_guild_data(inter.guild_id, data=data)
-            await inter.send("Successfully removed the user's denylistness")
-            return
-        except ValueError:
-            await inter.send(
-                "The user is not denylisted, so I cannot undenylist the user from the mod check."
+        if user.id in data.mods_check.denylisted_users:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:users:denylist:approved",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "target_user_id": user.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
             )
-            raise  # for debugging purposes
-
+            data.mods_check.denylisted_users.remove(user.id)
+            await self.cache.add_guild_data(data)
+            await inter.send(embed=SuccessEmbed("Successfully removed the user's denylistness"), ephemeral=True)
+            return
+        else:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:users:denylist:rejected_user_not_on_denylist",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "target_user_id": user.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
+            )
+            await inter.send(
+                embed=ErrorEmbed("The user is not denylisted, so I cannot undenylist the user from the mod check."),
+                ephemeral=True,
+            )
+            return
     @guild_config.sub_command(
         description="Sync a check's permissions with a role",
+        options = [
+            disnake.Option(
+                name="check_name",
+                description="The name of the check to sync.",
+                required=True,
+                type=disnake.Optiontype.string,
+                choices=CHECKS
+            ),
+            disnake.Option(
+                name="role",
+                description="The role to sync.",
+                required=True,
+                type=disnake.OptionType.role,
+            )
+        ]
     )
     async def sync_required_permission(
         self, inter: GuildCommandInteraction, check_name: str, role: Role
@@ -255,6 +384,31 @@ class GuildConfigCog(HelperCog):
         Sync the permissions needed of the given check with the role. This will be deprecated when Disnake supports permissions v2!
 
         """
+        if check_name not in CHECKS:
+            await self.bot.audit_log.add_log_entry(
+                log_entry="config:guild:sync:rejected_unknown_check",
+                secrecy=SecrecyLevel.MODERATOR,
+                extra_info={
+                    "check_name": check_name,
+                    "role_id": role.id,
+                    "created_at": disnake.utils.utcnow().isoformat(),
+                    "guild_id": inter.guild.id,
+                    "actor_user_id": inter.author.id,
+                }
+            )
+            await inter.send(embed=ErrorEmbed(f"Unknown check name: {check_name}"), ephemeral=True)
+            return
+        await self.bot.audit_log.add_log_entry(
+            log_entry="config:guild:sync:role",
+            secrecy=SecrecyLevel.MODERATOR,
+            extra_info={
+                "check_name": check_name,
+                "role_id": role.id,
+                "created_at": disnake.utils.utcnow().isoformat(),
+                "guild_id": inter.guild.id,
+                "actor_user_id": inter.author.id,
+            }
+        )
         await self.sync_check(inter, check_name, role)
 
 

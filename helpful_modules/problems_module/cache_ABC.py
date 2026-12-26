@@ -443,7 +443,7 @@ class AbstractCache(ABC):
         raise MUST_IMPLEMENT_ERROR
 
     @abstractmethod
-    async def set_appeal_view_info(self, view_info: AppealViewInfo):
+    async def set_appeal_view_info(self, view_info: AppealViewInfo) -> None:
         """
         Store appeal view information in Redis.
 
@@ -453,7 +453,7 @@ class AbstractCache(ABC):
         pass
 
     @abstractmethod
-    async def get_appeal_view_info(self, view_info: AppealViewInfo):
+    async def get_appeal_view_info(self, message_id: int) -> AppealViewInfo:
         """
         Retrieve appeal view information from Redis.
 

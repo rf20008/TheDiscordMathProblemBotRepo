@@ -131,7 +131,8 @@ class TestPaginatorView(unittest.IsolatedAsyncioTestCase):
 
             modal = await self.paginator_view.go_to_page_button.callback(interaction)
             await modal.callback(modal_interaction)
-            modal_interaction.edit_original_response.assert_awaited()
+            self.assertEqual(self.paginator_view.page_num, 1)
+            modal_interaction.edit_original_message.assert_awaited_once()
 
     async def test_go_to_page_button_valid_input_2(self):
         # Mock interaction with the expected user
@@ -144,7 +145,6 @@ class TestPaginatorView(unittest.IsolatedAsyncioTestCase):
             spec=disnake.ModalInteraction,
             text_values={"page_num_ui_modal" + FINAL_VALUE: "2"},
             response=AsyncMock(spec=disnake.InteractionResponse),
-            edit_original_response=AsyncMock(return_value="HEHE"),
         )
         interaction.response.send_modal.return_value = modal_interaction
 
@@ -159,7 +159,7 @@ class TestPaginatorView(unittest.IsolatedAsyncioTestCase):
         # Assertions
         interaction.response.send_modal.assert_called_once()
         await modal.callback(modal_interaction)
-        modal_interaction.response.edit_original_message.assert_called_once_with(
+        modal_interaction.edit_original_message.assert_awaited_once_with(
             embed=self.paginator_view.create_embed(), view=self.paginator_view
         )
 

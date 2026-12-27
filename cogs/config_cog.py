@@ -21,7 +21,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 """
-from optparse import Option
 
 import disnake
 from disnake import Guild, GuildCommandInteraction, Member, Permissions, Role, User
@@ -159,7 +158,7 @@ class GuildConfigCog(HelperCog):
     @modify_mod_check.sub_command(
         description="Remove a required permission from the mod check",
         options=[
-            Option(
+            disnake.Option(
                 name="permission",
                 description="Permission to remove",
                 type=disnake.OptionType.string,
@@ -199,7 +198,7 @@ class GuildConfigCog(HelperCog):
     @modify_mod_check.sub_command(
         description="Add an allowlisted user to the mod check",
         options=[
-            Option(
+            disnake.Option(
                 name="user",
                 description="allowlisted user to add",
                 type=disnake.OptionType.user,
@@ -366,7 +365,7 @@ class GuildConfigCog(HelperCog):
                 name="check_name",
                 description="The name of the check to sync.",
                 required=True,
-                type=disnake.Optiontype.string,
+                type=disnake.OptionType.string,
                 choices=CHECKS
             ),
             disnake.Option(

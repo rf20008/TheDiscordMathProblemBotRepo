@@ -102,6 +102,7 @@ def loading_documentation_thread():
 
 def get_log(name: Optional[str]) -> logging.Logger:
     _log = logging.getLogger(name)
+    pathlib.Path("logs").mkdir(exist_ok=True)
     TRFH = handlers.TimedRotatingFileHandler(
         filename="logs/bot.log", when="midnight", encoding="utf-8", backupCount=300
     )
@@ -214,15 +215,6 @@ def ensure_eval_logs_exist():
             "I don't have permission to create an eval logs folder so logs may be missing!"
         )
         traceback.print_exc()
-
-
-def get_log(name: Optional[str]) -> logging.Logger:
-    _log = logging.getLogger(name)
-    TRFH = handlers.TimedRotatingFileHandler(
-        filename="logs/bot.log", when="midnight", encoding="utf-8", backupCount=300
-    )
-    _log.addHandler(TRFH)
-    return _log
 
 
 async def log_evaled_code(

@@ -222,7 +222,7 @@ class MessageQueue:
     heap: list[tuple[ThingToDo, int, asyncio.Future]]
     lock: asyncio.Lock
     allowed_to_add: bool
-    worker: "QueueWorker" | None
+    worker: "QueueWorker | None"
     counter: int
     __slots__ = ("heap", "lock", "allowed_to_add", "worker", "counter")
 

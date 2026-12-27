@@ -176,7 +176,7 @@ class PaginatorView(disnake.ui.View):
     @staticmethod
     def tokenize_string(text: str, breaking_chars: str = DEFAULT_BREAKING_CHARS):
         pattern = rf".+?(?:[{re.escape(breaking_chars)}]|$)"
-        return re.findall(pattern, text)
+        return re.findall(pattern, text, flags=re.DOTALL)
 
     @staticmethod
     def validate_break_arguments(

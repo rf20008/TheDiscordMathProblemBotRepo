@@ -120,8 +120,10 @@ No Mark: This is a command without user restrictions"""
                     "Malformed documentation... or it's not found"
                 )
             return _documentation
-        if _documentation["contents"]["title"] != documentationItem:
-            raise DocumentationNotFound("Documentation not found...")
-        else:
-            return _documentation["contents"]
-        raise DocumentationNotFound(f"Documentation for {documentationItem} not found")
+        sections = _documentation["contents"]
+        if isinstance(sections, dict):
+            sections = [sections]
+        for section in sections:
+            if section["title"] == documentationItem:
+                return section
+        raise DocumentationNotFound("Documentation not found...")

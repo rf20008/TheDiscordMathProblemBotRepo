@@ -22,7 +22,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 """
 
-import traceback
 import typing
 
 import disnake
@@ -36,7 +35,7 @@ from helpful_modules.paginator_view import PaginatorView
 TYPES_TO_NAMES = {
     commands.InvokableUserCommand: "user",
     commands.InvokableSlashCommand: "slash",
-    commands.InvokableMessageCommand: "msg",
+    commands.InvokableMessageCommand: "message",
 }
 try:
     import orjson as json
@@ -113,7 +112,7 @@ class HelpCog(HelperCog):
                         + command.name
                         + "\n\t"
                         + (" " * 8)
-                        + command.description
+                        + getattr(command, "description", "")
                         + "\n"
                     )
         self.precomputed_command_list_msg = msg + "```"
@@ -130,42 +129,37 @@ class HelpCog(HelperCog):
         cmd_type should be "slash", "user", or "message".
         If you post a command that does not exist then I will attempt to give you a list of all my commands in a DM! Otherwise I will give you the docstring if it exists.
         #"""
-        if cmd_type not in ("slash", "user", "msg"):
+        if cmd_type == "msg":
+            cmd_type = "message"
+        if cmd_type not in TYPES_TO_NAMES.values():
             return await inter.send(
                 embed=custom_embeds.ErrorEmbed(
-                    'The only supported cmd_types are "slash", "user", and "msg".'
+                    'The supported cmd_types are "slash", "user", and "message" (or "msg").'
                 )
             )
-        if str == "":
+        if not cmd:
             return await inter.send(
                 embed=custom_embeds.ErrorEmbed(
                     "Unfortunately, you need to provide a command so I can help you!"
                 )
             )
-        command = None
-        try:
-            self.update_cached_command_dict()
-            print(self.cached_command_dict[cmd_type])
-            command = self.cached_command_dict[cmd_type][cmd]
-            print("Command:", command)
+        self.update_cached_command_dict()
+        command = self.cached_command_dict[cmd_type].get(cmd)
+        if command is not None:
             return await inter.send(
                 embed=custom_embeds.SuccessEmbed(command.callback.__doc__)
             )
-        except KeyError as ke:
-            print("".join(traceback.format_exception(ke)))
-            try:
-                await inter.user.send(
-                    embed=custom_embeds.SuccessEmbed(self.precomputed_command_list_msg)
-                )
-                await inter.send("I have sent you a DM with all my commands!")
-            except disnake.Forbidden as e:
-                msg = (
-                    "I could not DM you! Maybe your DMs are closed...\n"
-                    + self.precomputed_command_list_msg
-                )
-                await inter.send(embed=ErrorEmbed(msg))
-                raise e
-            return
+        try:
+            await inter.user.send(
+                embed=custom_embeds.SuccessEmbed(self.precomputed_command_list_msg)
+            )
+        except disnake.Forbidden:
+            msg = (
+                "I could not DM you! Maybe your DMs are closed...\n"
+                + self.precomputed_command_list_msg
+            )
+            return await inter.send(embed=ErrorEmbed(msg), ephemeral=True)
+        await inter.send("I have sent you a DM with all my commands!")
 
     @commands.cooldown(1, 1, commands.BucketType.user)
     @commands.slash_command(
@@ -226,7 +220,7 @@ class HelpCog(HelperCog):
         if documentation_type == "documentation_link":
             await inter.send(
                 embed=SuccessEmbed(
-                    f"""<@{inter.author.id}> [Click here](https://github.com/rf20008/TheDiscordMathProblemBotRepo/tree/master/docs) for my documentation.
+                    f"""<@{inter.author.id}> [Click here](https://github.com/rf20008/TheDiscordMathProblemBotRepo/tree/beta/docs) for my documentation.
         Warning: It is deprecated
         """
                 ),
@@ -277,34 +271,28 @@ class HelpCog(HelperCog):
                     return None
                 await inter.send(embed=ErrorEmbed(str(e)))
                 return None
-            await inter.send(_documentation)
-        elif documentation_type == "privacy_policy":
-            with open("PRIVACY_POLICY.md") as file:
-                text = "".join(file.readlines())
-
-            await inter.send(
-                view=await PaginatorView.paginate(
-                    text=text, user_id=inter.author.id, max_page_length=2300
-                )
-            )  # Concatenate the lines in the file and send them
-            return
-        elif documentation_type == "terms_of_service":
-            with open("TERMS_AND_CONDITIONS.md") as file:
-                text = "".join(file.readlines())
-
-            await inter.send(
-                view=await PaginatorView.paginate(
-                    text=text, user_id=inter.author.id, max_page_length=2300
-                )
-            )  # Concatenate the lines in the file and send them
-            return
+            text = _documentation.get("contents")
+            if not isinstance(text, str) or not text.strip():
+                return await inter.send(embed=ErrorEmbed("Documentation not found..."))
+            await inter.send(text)
+        elif documentation_type in ("privacy_policy", "terms_of_service"):
+            filename = {
+                "privacy_policy": "PRIVACY_POLICY.md",
+                "terms_of_service": "TERMS_AND_CONDITIONS.md",
+            }[documentation_type]
+            with open(filename) as file:
+                text = file.read()
+            view = PaginatorView.paginate(
+                text=text, user_id=inter.author.id, max_page_length=2300
+            )
+            await inter.send(view=view, embed=view.create_embed())
         else:
             raise NotImplementedError(
                 "This hasn't been implemented yet. Please contribute something!"
             )
 
     async def cog_load(self):
-        await self.update_cached_command_dict()
+        self.update_cached_command_dict()
 
 
 def setup(bot: custom_bot.TheDiscordMathProblemBot):

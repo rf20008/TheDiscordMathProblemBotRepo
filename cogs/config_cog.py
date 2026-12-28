@@ -125,6 +125,15 @@ class GuildConfigCog(HelperCog):
 
     @modify_mod_check.sub_command(
         description="Add a permission to the list of required permissions to be a mod - more info in the description",
+        options=[
+            disnake.Option(
+                name="permission",
+                description="The permission to add to the list of required permissions",
+                type=disnake.OptionType.string,
+                required=True,
+                choices=list(Permissions.VALID_FLAGS.keys())
+            )
+        ]
     )
     async def add_permission(self, inter: GuildCommandInteraction, permission: str):
         f"""/guild_config modify_mod_check add_permission [permission: str]
@@ -246,6 +255,14 @@ class GuildConfigCog(HelperCog):
 
     @modify_mod_check.sub_command(
         description="Remove a whitelisted user from the mod check",
+        options = [
+            Option(
+                name="user",
+                description="allowlisted user to remove",
+                type=disnake.OptionType.user,
+                required=True
+            )
+        ]
     )
     async def remove_whitelisted_user(self, inter: GuildCommandInteraction, user: User):
         """/guild_config modify_mod_check remove_whitelisted_user [user: User]
@@ -291,6 +308,14 @@ class GuildConfigCog(HelperCog):
 
     @modify_mod_check.sub_command(
         description="add_denylisted_user",
+        options = [
+            Option(
+                name="user",
+                description="denylisted user to add",
+                type=disnake.OptionType.user,
+                required=True
+            )
+        ]
     )
     async def add_denylisted_user(self, inter: GuildCommandInteraction, user: User):
         """/guild_config modify_mod_check add_blacklisted_user [user: User]
@@ -320,6 +345,14 @@ class GuildConfigCog(HelperCog):
 
     @commands.slash_command(
         description="Remove a denylisted user from the list of denylisted users in the mod check",
+        options=[
+            Option(
+                name="user",
+                description="denylisted user to remove",
+                type=disnake.OptionType.user,
+                required=True
+            )
+        ]
     )
     async def remove_denylisted_user(self, inter: GuildCommandInteraction, user: User):
         """/guild_config modify_mod_check remove_denylisted_user [user: User]

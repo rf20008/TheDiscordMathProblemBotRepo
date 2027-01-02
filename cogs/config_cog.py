@@ -37,7 +37,7 @@ from .helper_cog import HelperCog
 TAB_NEWLINE = "\t\n"  # This is because f-strings cannot contain backslashes...
 CHECKS = ("mod_check", "can_create_problems_check", "can_create_quizzes_check")
 # TODO: migrate to permissions v2 when https://github.com/DisnakeDev/disnake/pull/405 is merged
-
+VALID_PERMISSIONS = list(Permissions.VALID_FLAGS.keys())
 
 class GuildConfigCog(HelperCog):
     def __init__(self, bot: TheDiscordMathProblemBot):
@@ -130,7 +130,7 @@ class GuildConfigCog(HelperCog):
                 description="The permission to add to the list of required permissions",
                 type=disnake.OptionType.string,
                 required=True,
-                choices=list(Permissions.VALID_FLAGS.keys())
+                autocomplete=True
             )
         ]
     )
@@ -442,7 +442,22 @@ class GuildConfigCog(HelperCog):
             }
         )
         await self.sync_check(inter, check_name, role)
+    @add_permission.autocomplete("permission")
+    async def autocomplete_permission(self, _: disnake.ApplicationCommandInteraction, permission_str) -> list[str]:
+        permission_str = permission_str.lower()
 
+        prefix_matches = [
+            permission
+            for permission in VALID_PERMISSIONS
+            if permission.startswith(permission_str)
+        ]
+        substring_matches = [
+            permission
+            for permission in VALID_PERMISSIONS
+            if permission_str in permission and permission not in prefix_matches
+        ]
+
+        return (prefix_matches + substring_matches)[:25]
 
 def setup(bot: TheDiscordMathProblemBot):
     bot.add_cog(GuildConfigCog(bot))

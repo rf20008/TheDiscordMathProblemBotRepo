@@ -35,17 +35,17 @@ from traceback import format_exception
 import disnake
 from disnake.ext import commands
 
-import helpful_modules
 from helpful_modules import checks
 from helpful_modules.custom_bot import TheDiscordMathProblemBot
 from helpful_modules.custom_embeds import SuccessEmbed, ErrorEmbed
+from helpful_modules.file_log import SecrecyLevel
 from helpful_modules.my_modals import MyModal
 from helpful_modules.paginator_view import PaginatorView
 from helpful_modules.problems_module.cache_rewrite_with_redis import RedisCache
 from helpful_modules.threads_or_useful_funcs import (
     file_version_of_item,
     get_log,
-    log_evaled_code,
+    log_evaled_code, sha256_str,
 )
 
 from .helper_cog import HelperCog
@@ -64,6 +64,21 @@ class DebugCog(HelperCog):
 
     async def eval_code(self, inter, code: str, ephemeral: bool):
         """Evaluate code"""
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:eval:code:helper:eval_code",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "code": code,
+                "code_len": len(code),
+                "code_hash": sha256_str(code),
+                "ephemeral": ephemeral,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         new_stdout = io.StringIO()
         new_stderr = io.StringIO()
 
@@ -158,28 +173,21 @@ class DebugCog(HelperCog):
     ):
         """A check that makes sure only bot owners can use this cog!"""
         if not await self.bot.is_owner(inter.author):
+            await self.bot.audit_log.add_log_entry(
+                log_entry="debug:attempt:fail:not_owner",
+                priority=1,
+                extra_info={
+                    "attempt_time": disnake.utils.utcnow().isoformat(),
+                    "attempter_user_id": inter.author.id,
+                    "attempter_channel_id": inter.channel_id,
+                    "attempter_guild_id": inter.guild_id,
+                    "qualified_name": inter.application_command.qualified_name,
+                },
+                secrecy=SecrecyLevel.OWNER
+            )
             raise commands.CheckFailure("You are not the owner of this bot!")
         return True
-        # if self.bot.owner_id in [None, [], set()] and self.bot.owner_ids is None:
-        #     raise commands.CheckFailure(
-        #         "Failing to protect myself (neither owner_id nor owner_ids are defined)"
-        #     )
-        # if self.bot.owner_id in [None, [], set()]:
-        #     raise commands.CheckFailure(
-        #         "You're not the owner of this bot! You must be the owner to execute debug commands!"
-        #     )
-        # if self.bot.owner_id == inter.author.id:
-        #     return True
-        #
-        # try:
-        #     if (
-        #         self.bot.owner_ids not in [None, [], set()]
-        #         and inter.author.id in self.bot.owner_ids
-        #     ):
-        #         return True
-        #     raise commands.CheckFailure("You don't own this bot!")
-        # except AttributeError:
-        #     raise commands.CheckFailure("You don't own this bot!")
+
 
     @commands.is_owner()
     @checks.trusted_users_only()
@@ -211,9 +219,24 @@ class DebugCog(HelperCog):
             raise
         except disnake.ext.commands.CheckFailure:
             raise
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:sql:command",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "query": query,
+                "query_len": len(query),
+                "query_hash": sha256_str(query),
+                "ephemeral": ephemeral,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         try:
             result = await self.cache.run_sql(query)
-        except BaseException as e:
+        except BaseException:
             await inter.send(
                 "An exception occurred while running the SQL!", ephemeral=ephemeral
             )
@@ -258,8 +281,6 @@ class DebugCog(HelperCog):
         Only the owner can run this command!
         This requires both the owner and the bot to have the Administrator permission.
         """
-        new_stdout = io.StringIO()
-        new_stderr = io.StringIO()
         try:
             if not await self.cog_slash_command_check(
                 inter
@@ -270,7 +291,21 @@ class DebugCog(HelperCog):
                 return
         except disnake.ext.commands.CheckFailure:
             raise
-
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:eval:code:command:eval1",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "code": code,
+                "code_len": len(code),
+                "code_hash": sha256_str(code),
+                "ephemeral": ephemeral,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         await self.eval_code(inter, code, ephemeral)
 
     @commands.is_owner()
@@ -315,22 +350,32 @@ class DebugCog(HelperCog):
         It doesn't actually return anything as a function, but it does the things.
 
         """
-        if not await self.cog_slash_command_check(inter):
+
+        if not await self.bot.is_owner(inter.author):
             await inter.send(
-                "You do not own me. This command is restricted to **owners only**"
+                embed=ErrorEmbed("This command is restricted to owners only, but you are not an owner")
             )
             return
-        if not await self.bot.is_owner(inter.author):
-            return await inter.send(
-                "This command is restricted to owners only, but you are not an owner"
-            )
         if not isinstance(self.bot.cache, RedisCache):
-            return await inter.send(
-                ErrorEmbed("/redis is not supported if the cache is not a RedisCache")
+            await inter.send(
+                embed=ErrorEmbed("/redis is not supported if the cache is not a RedisCache")
             )
-            # raise RuntimeError(
-            #
-            # )
+            return
+
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:redis:command",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "key": key,
+                "value": value,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
+
         raise NotImplementedError("This isn't implemented yet")
 
     @commands.is_owner()
@@ -356,7 +401,18 @@ class DebugCog(HelperCog):
 
         if not await self.bot.is_trusted(inter.author):
             raise RuntimeError("You must be trusted to use /eval2")
-
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:eval:code:command:eval2",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "ephemeral": ephemeral,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         the_custom_id = urandom(20).hex()
         text_inputs = [
             disnake.ui.TextInput(
@@ -393,7 +449,21 @@ class DebugCog(HelperCog):
             check=lambda modal_inter: modal_inter.custom_id == modal_custom_id,
         )
         # await modal_inter.send("Yes!")
-
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:eval:code:command:eval1:model_submitted",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "code": code_to_run,
+                "code_len": len(code_to_run),
+                "code_hash": sha256_str(code_to_run),
+                "ephemeral": ephemeral,
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         await self.eval_code(inter, code_to_run, ephemeral=ephemeral)
 
     @commands.is_owner()
@@ -419,6 +489,18 @@ class DebugCog(HelperCog):
         if delay < 0.0 or math.isnan(delay):
             raise RuntimeError("Negative or NaN delay encountered")
         if not await self.bot.is_owner(inter.author):
+            await self.bot.audit_log.add_log_entry(
+                log_entry="debug:stop:unauthorized:not_owner",
+                priority=1,
+                extra_info={
+                    "evaluation_time": disnake.utils.utcnow().isoformat(),
+                    "evaluator_id": inter.author.id,
+                    "evaluation_channel_id": inter.channel_id,
+                    "evaluation_guild_id": inter.guild_id,
+                    "delay": delay
+                },
+                secrecy=SecrecyLevel.OWNER
+            )
             await inter.send(
                 embed=ErrorEmbed(
                     "You don't have the permission to stop the bot!",
@@ -427,8 +509,31 @@ class DebugCog(HelperCog):
             )
             return
         if await self.bot.is_user_denylisted(inter.author):
+            await self.bot.audit_log.add_log_entry(
+                log_entry="debug:stop:unauthorized:denylisted",
+                priority=1,
+                extra_info={
+                    "evaluation_time": disnake.utils.utcnow().isoformat(),
+                    "evaluator_id": inter.author.id,
+                    "evaluation_channel_id": inter.channel_id,
+                    "evaluation_guild_id": inter.guild_id,
+                    "delay": delay
+                },
+                secrecy=SecrecyLevel.OWNER
+            )
             raise checks.DenylistedException("You are denylisted from the bot!")
-
+        await self.bot.audit_log.add_log_entry(
+            log_entry="debug:stop:manually_triggered",
+            priority=1,
+            extra_info={
+                "evaluation_time": disnake.utils.utcnow().isoformat(),
+                "evaluator_id": inter.author.id,
+                "evaluation_channel_id": inter.channel_id,
+                "evaluation_guild_id": inter.guild_id,
+                "delay": delay
+            },
+            secrecy=SecrecyLevel.OWNER
+        )
         if delay > 0:
             await inter.send(
                 embed=SuccessEmbed(

@@ -41,12 +41,11 @@ from ..mysql_connector_with_stmt import mysql_connection
 from ..parse_problem import convert_row_to_problem
 from ..quizzes import Quiz, QuizProblem, QuizSolvingSession, QuizSubmission
 from ..quizzes.quiz_description import QuizDescription
-from .verification_codes_related_cache import VerificationCodesRelatedCache
-
+from .challenge_related_cache import ChallengeRelatedCache
 log = logging.getLogger(__name__)
 
 
-class MiscRelatedCache(VerificationCodesRelatedCache):
+class MiscRelatedCache(ChallengeRelatedCache):
     async def update_cache(self: "MathProblemCache") -> None:
         """Method revamped! This method updates the cache of the guilds, the guild problems, and the cache of the global problems. Takes O(N) time"""
         warn(message="update_cache hangs", category=PMDeprecationWarning, stacklevel=-1)

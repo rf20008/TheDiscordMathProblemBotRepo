@@ -21,10 +21,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 Author: Samuel Guo (64931063+rf20008@users.noreply.github.com)
 """
-from optparse import Option
 
 import disnake
-from disnake import Guild, GuildCommandInteraction, Member, Permissions, Role, User
+from disnake import Guild, GuildCommandInteraction, Member, Permissions, Role, User, Option, OptionType
 from disnake.ext import commands
 
 from helpful_modules import problems_module
@@ -399,7 +398,7 @@ class GuildConfigCog(HelperCog):
                 name="check_name",
                 description="The name of the check to sync.",
                 required=True,
-                type=disnake.Optiontype.string,
+                type=disnake.OptionType.string,
                 choices=CHECKS
             ),
             disnake.Option(
